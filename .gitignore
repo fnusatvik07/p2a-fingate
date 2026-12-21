@@ -4,7 +4,10 @@ __pycache__/
 .env
 .env.*
 runtime/
-runs/
+# harness output: keep the scorecards (SUBMISSION.md asks for runs/l1 and runs/final), ignore the rest
+runs/**
+!runs/**/
+!runs/**/scorecard.json
 _private/
 .DS_Store
 *.sqlite-journal

@@ -7,3 +7,4 @@ pyjwt[crypto]>=2.10
 uvicorn>=0.34
 starlette>=0.46
 pytest>=8
+tzdata>=2024.1    # time zones for the bank and treasury; Linux and macOS have them built in, Windows does not

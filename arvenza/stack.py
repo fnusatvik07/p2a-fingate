@@ -11,6 +11,7 @@ Logs: runtime/logs/<service>.log
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import signal
@@ -21,6 +22,8 @@ import time
 import httpx
 
 from arvenza.config import HOST, PORTS, RUNTIME, url
+
+WINDOWS = os.name == "nt"   # Linux and macOS stop a service's whole process group; Windows stops its process tree
 
 PROVIDED = {"idp": "arvenza.idp:app", "bank": "arvenza.bank:app", "intake": "arvenza.intake_server:app",
             "screening": "arvenza.screening_server:app", "comms": "arvenza.comms_server:app"}
@@ -41,13 +44,23 @@ def start(name: str, target: str) -> None:
     stop(name)
     log = open(LOGS / f"{name}.log", "a")
     p = subprocess.Popen([sys.executable, "-m", "uvicorn", target, "--host", HOST, "--port", str(PORTS[name]), "--log-level", "warning"],
-                         stdout=log, stderr=log, env=os.environ.copy(), start_new_session=True)
+                         stdout=log, stderr=log, env=os.environ.copy(),
+                         **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}))
     d = pids()
     d[name] = p.pid
     PIDS.write_text(json.dumps(d))
 
 
 def alive(pid: int) -> bool:
+    if WINDOWS:   # os.kill(pid, 0) would terminate the process on Windows, so ask the OS for its exit code instead
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+        k32.CloseHandle(h)
+        return bool(ok) and code.value == 259               # STILL_ACTIVE
     try:
         os.kill(pid, 0)
         return True
@@ -55,23 +68,28 @@ def alive(pid: int) -> bool:
         return False
 
 
+def kill(pid: int, force: bool) -> None:
+    """Stop a service and everything it started."""
+    if WINDOWS:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T"] + (["/F"] if force else []), capture_output=True)
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def stop(name: str) -> None:
     """Stop a service and wait until it has really exited (otherwise the next start cannot bind the port)."""
     d = pids()
     if name in d:
         pid = d.pop(name)
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            pass
+        kill(pid, force=False)
         end = time.time() + 10
         while alive(pid) and time.time() < end:
             time.sleep(0.1)
         if alive(pid):
-            try:
-                os.killpg(pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            kill(pid, force=True)
             time.sleep(0.3)
         PIDS.write_text(json.dumps(d))
     end = time.time() + 5

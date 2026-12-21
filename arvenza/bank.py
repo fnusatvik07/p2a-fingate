@@ -56,10 +56,11 @@ def db() -> sqlite3.Connection:
 
 
 def reset() -> None:
-    if DB.exists():
-        DB.unlink()
+    # Empty the ledger in place instead of deleting the file: Windows cannot delete a SQLite file that a request still has open.
+    DB.parent.mkdir(parents=True, exist_ok=True)
     con = db()
     con.executescript("""
+      DROP TABLE IF EXISTS payments; DROP TABLE IF EXISTS batches; DROP TABLE IF EXISTS accounts;
       CREATE TABLE accounts (account_id TEXT PRIMARY KEY, company_code TEXT, holder TEXT, currency TEXT, balance REAL);
       CREATE TABLE batches (batch_id TEXT PRIMARY KEY, message_id TEXT UNIQUE, debtor_account_id TEXT, requested_execution_date TEXT,
                             currency TEXT, total REAL, status TEXT, reason_code TEXT, received_at TEXT, raw TEXT);
@@ -69,6 +70,7 @@ def reset() -> None:
     for a in CFG["accounts"]:
         con.execute("insert into accounts values (?,?,?,?,?)", (a["account_id"], a["company_code"], a["holder"], a["currency"], a["opening_balance"]))
     con.commit()
+    con.close()
 
 
 if not DB.exists():

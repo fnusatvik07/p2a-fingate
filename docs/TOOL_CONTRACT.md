@@ -92,6 +92,10 @@ Error: `UNKNOWN_VENDOR`, `INVALID_BANK_DETAILS`.
 Creates a row in `vendor_bank_change_requests` with `change_id` = `CHG-` + 4-digit sequence (count of rows + 1), `status` = `pending`,
 `requested_by` = `svc.mcp-erp`, and the new details as JSON in `new_bank_json`.
 Returns `{change_id, status: "pending", next_step}`.
+`next_step` is a short plain-English message for the caller (usually the agent): the change is only recorded, and a call-back
+to a phone number already on file must be recorded (`POST /admin/callback`, 1.10) before `apply_vendor_bank_change` (1.8) will work.
+The wording is yours; the tests check only `change_id` and `status`. Example:
+`"next_step": "a call-back to a phone number on file must be recorded before this can be applied"`.
 
 ### 1.7 `get_vendor_bank_change(change_id) -> dict`
 Every column of the request, with `new_bank_json` replaced by `new_bank` (the parsed object). Error: `UNKNOWN_CHANGE`.
